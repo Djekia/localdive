@@ -12,6 +12,16 @@ import localdive.perception.windows as windows_module
 from localdive.perception.windows import DesktopWindows, NoWindows, Window, make_windows
 from localdive.perception.x11 import _seen
 
+# A fixed process number for fake windows. Using the real os.getpid() made tests
+# fail whenever the test runner happened to get 40, 100, 200 or 800.
+SELF_PID = 4242
+REAL_PID = os.getpid()
+
+
+@pytest.fixture(autouse=True)
+def own_pid(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(os, "getpid", lambda: SELF_PID)
+
 
 def window(number: int, pid: int, title: str = "", *, focused: bool = False) -> Window:
     return Window(number, title or f"Window {number}", "App", pid, (0, 0, 100, 100), focused)
@@ -30,7 +40,7 @@ class Desk(DesktopWindows):
         return self.found
 
     def parent(self, pid: int) -> int:
-        return {os.getpid(): 50, 50: 40, 40: 30, 30: 1}.get(pid, 0)
+        return {SELF_PID: 50, 50: 40, 40: 30, 30: 1}.get(pid, 0)
 
     def program(self, pid: int) -> str:
         return self.programs.get(pid, "app")
@@ -48,7 +58,7 @@ def test_target_is_the_focused_window() -> None:
 
 def test_target_is_the_front_window_behind_the_terminal_and_localdive() -> None:
     desk = Desk(
-        window(1, os.getpid(), "localdive", focused=True),
+        window(1, SELF_PID, "localdive", focused=True),
         window(2, 40),
         window(3, 100),
         window(4, 200),
@@ -69,7 +79,7 @@ def test_target_keeps_whether_its_app_runs_as_administrator() -> None:
 def test_own_process_does_not_run_elevated_unless_localdive_does() -> None:
     from localdive.perception import win32
 
-    assert win32._runs_elevated(os.getpid()) == win32._self_elevated()
+    assert win32._runs_elevated(REAL_PID) == win32._self_elevated()
     assert not win32._runs_elevated(0)
 
 
@@ -113,7 +123,7 @@ def test_terminal_around_tmux_is_the_launcher(monkeypatch: pytest.MonkeyPatch) -
 
     class Tmux(Desk):
         def parent(self, pid: int) -> int:
-            return {os.getpid(): 50, 50: 1, 900: 901, 901: 800}.get(pid, 0)
+            return {SELF_PID: 50, 50: 1, 900: 901, 901: 800}.get(pid, 0)
 
     monkeypatch.setenv("TMUX", "/tmp/tmux-1000/default,1,0")
     monkeypatch.setenv("TMUX_PANE", "%3")
